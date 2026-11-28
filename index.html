@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a45e8">
+<link rel="manifest" href="manifest.json">
+<title>Non-Zero Days</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#141a33;--mute:#6b7494;--line:#e1e5f0;--pri:#2a45e8;--ok:#12a36b;--okbg:#dff6ec;--zero:#e9ecf5}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1226;--card:#191d3a;--ink:#eef0ff;--mute:#9aa2c8;--line:#2a2f56;--pri:#7d8fff;--ok:#3fd69b;--okbg:#14382e;--zero:#242952}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-top:env(safe-area-inset-top)}
+main{max-width:520px;margin:0 auto;padding:18px 16px calc(96px + env(safe-area-inset-bottom))}
+h1,h2,.big{font-family:'Bricolage Grotesque',system-ui,sans-serif;margin:0}
+h2{font-size:22px;margin:6px 0 14px}
+.hero{padding:26px 20px;border-radius:24px;background:var(--pri);color:#fff;margin-bottom:16px}
+.hero.done{background:var(--ok);color:#06251a}
+.big{font-size:84px;font-weight:800;line-height:.9}
+.hero p{margin:8px 0 0;font-size:15px;opacity:.92}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px}
+.grow{flex:1;min-width:0}
+.t{font-weight:600}.s{font-size:13px;color:var(--mute);margin-top:2px}
+.chk{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:none;color:#fff;font-size:18px;flex:none}
+.chk.on{background:var(--ok);border-color:var(--ok)}
+input,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:6px}
+label{font-size:13px;color:var(--mute);display:block;margin-top:10px}
+button.b{font:inherit;font-weight:600;border:0;border-radius:12px;padding:12px 16px;background:var(--pri);color:#fff;margin-top:12px}
+button.g{background:var(--zero);color:var(--ink)}
+button.l{background:none;border:0;color:var(--pri);font:inherit;font-weight:600;padding:6px 0;margin-right:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:13px;padding:14px 0;font-weight:500}
+nav button.on{color:var(--pri);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+.grid i{aspect-ratio:1;border-radius:8px;background:var(--zero)}
+.grid i.on{background:var(--ok)}.grid i.today{outline:2px solid var(--pri)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.stats b{font-family:'Bricolage Grotesque',sans-serif;font-size:28px;display:block}
+.stats span{font-size:12px;color:var(--mute)}
+#st{font-size:13px;color:var(--mute);margin-top:10px}
+.empty{color:var(--mute);text-align:center;padding:24px 8px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd=d=>{d=new Date(d);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const today=()=>ymd(new Date());
+const DEF={goals:[],logs:[],updated:0,url:'',token:'',nudge:true};
+let S;try{S={...DEF,...JSON.parse(localStorage.getItem('nz')||'{}')}}catch(e){S={...DEF}}
+let tab='today',editing=null,msg='';
+
+function persist(){try{localStorage.setItem('nz',JSON.stringify(S))}catch(e){}}
+let t;function save(){S.updated=Date.now();persist();clearTimeout(t);t=setTimeout(push,800)}
+async function api(opts,q=''){const r=await fetch(S.url+q,opts);return r.json()}
+async function push(){if(!S.url)return;try{const d=await api({method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({token:S.token,updated:S.updated,goals:S.goals,logs:S.logs})});setMsg(d.error?'Sync failed: '+d.error:'Synced to Google Sheet')}catch(e){setMsg('Offline. Changes are saved on this phone and will sync later.')}}
+async function pull(){if(!S.url)return;try{const d=await api({},'?token='+encodeURIComponent(S.token));if(d.error)return setMsg('Sync failed: '+d.error);if(d.updated>S.updated){S.goals=d.goals;S.logs=d.logs;S.updated=d.updated;persist();render();setMsg('Loaded from Google Sheet')}else if(S.updated>d.updated)push();else setMsg('Up to date')}catch(e){setMsg('Offline. Using data saved on this phone.')}}
+function setMsg(m){msg=m;const e=$('#st');if(e)e.textContent=m}
+
+const days=()=>new Set(S.logs.map(l=>l.date));
+function streak(){const d=days();let c=0,x=new Date();if(!d.has(ymd(x)))x.setDate(x.getDate()-1);while(d.has(ymd(x))){c++;x.setDate(x.getDate()-1)}return c}
+function best(){const a=[...days()].sort();let b=0,c=0,p=null;for(const k of a){const cur=new Date(k+'T00:00');c=p&&Math.round((cur-p)/864e5)===1?c+1:1;b=Math.max(b,c);p=cur}return b}
+const doneToday=id=>S.logs.some(l=>l.date===today()&&l.goalId===id);
+
+function toggle(id){const g=S.goals.find(g=>g.id===id);const i=S.logs.findIndex(l=>l.date===today()&&l.goalId===id);
+ if(i>-1)S.logs.splice(i,1);else S.logs.push({date:today(),goalId:id,goalName:g.name,note:''});save();render()}
+function logFree(){const v=$('#free').value.trim();if(!v)return;S.logs.push({date:today(),goalId:'free',goalName:'Other',note:v});save();render()}
+function saveGoal(){const name=$('#gn').value.trim(),minimum=$('#gm').value.trim(),time=$('#gt').value;if(!name)return;
+ if(editing&&editing!=='new'){Object.assign(S.goals.find(g=>g.id===editing),{name,minimum,time})}
+ else S.goals.push({id:'g'+Date.now().toString(36),name,minimum,time});
+ editing=null;save();render()}
+function delGoal(id){if(!confirm('Delete this goal? Past check-ins stay in your history.'))return;S.goals=S.goals.filter(g=>g.id!==id);save();render()}
+function calLink(g){const d=today().replace(/-/g,'');const [h,m]=(g.time||'09:00').split(':');
+ return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('Non-zero: '+g.name)+'&details='+encodeURIComponent('Minimum: '+g.minimum)+'&dates='+d+'T'+h+m+'00/'+d+'T'+h+m+'00&recur=RRULE:FREQ=DAILY'}
+
+function viewToday(){const n=streak(),ok=days().has(today());
+ let h=`<div class="hero ${ok?'done':''}"><div class="big">${n}</div><p>${ok?'Today is a non-zero day. Anything more is a bonus.':n?'day streak. Do one small thing to keep it going.':'Do one small thing today to start your streak.'}</p></div>`;
+ if(!S.goals.length)h+=`<div class="card empty">No goals yet. Add one with a minimum action you can do on your worst day.</div>`;
+ for(const g of S.goals)h+=`<div class="card row"><button class="chk ${doneToday(g.id)?'on':''}" onclick="toggle('${g.id}')" aria-label="Mark done">${doneToday(g.id)?'✓':''}</button><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">Minimum: ${esc(g.minimum||'any small step')}${g.time?' · '+g.time:''}</div></div></div>`;
+ h+=`<div class="card"><div class="t">Did something else?</div><input id="free" placeholder="e.g. Read one page" enterkeyhint="done"><button class="b" onclick="logFree()">Log it</button></div>`;
+ const todays=S.logs.filter(l=>l.date===today()&&l.goalId==='free');
+ for(const l of todays)h+=`<div class="s" style="margin:4px 6px">Logged: ${esc(l.note)}</div>`;
+ return h}
+
+function viewGoals(){
+ if(editing){const g=S.goals.find(g=>g.id===editing)||{};return `<h2>${editing==='new'?'New goal':'Edit goal'}</h2><div class="card"><label>Goal</label><input id="gn" value="${esc(g.name)}" placeholder="e.g. Ankvidya outreach"><label>Minimum action (decide it now, do it on bad days)</label><input id="gm" value="${esc(g.minimum)}" placeholder="e.g. Message one student"><label>Daily reminder time</label><input id="gt" type="time" value="${esc(g.time)}"><button class="b" onclick="saveGoal()">Save goal</button> <button class="b g" onclick="editing=null;render()">Cancel</button></div>`}
+ let h=`<h2>Goals</h2>`;
+ if(!S.goals.length)h+=`<div class="card empty">Nothing here yet.</div>`;
+ for(const g of S.goals)h+=`<div class="card"><div class="t">${esc(g.name)}</div><div class="s">Minimum: ${esc(g.minimum||'any small step')}${g.time?' · reminds at '+g.time:''}</div><div style="margin-top:8px"><button class="l" onclick="editing='${g.id}';render()">Edit</button><a class="l" style="text-decoration:none" target="_blank" rel="noopener" href="${calLink(g)}">Add daily reminder to Google Calendar</a><button class="l" style="color:#d33" onclick="delGoal('${g.id}')">Delete</button></div></div>`;
+ return h+`<button class="b" onclick="editing='new';render()">Add goal</button>`}
+
+function viewProgress(){const d=days(),now=new Date();let last30=0;
+ for(let i=0;i<30;i++){const x=new Date();x.setDate(now.getDate()-i);if(d.has(ymd(x)))last30++}
+ let h=`<h2>Progress</h2><div class="stats"><div><b>${streak()}</b><span>Current streak</span></div><div><b>${best()}</b><span>Best streak</span></div><div><b>${last30}/30</b><span>Non-zero days</span></div></div><div class="card"><div class="t">Last 5 weeks</div><div class="grid">`;
+ const start=new Date();start.setDate(now.getDate()-34-((now.getDay()+6)%7)+((now.getDay()+6)%7));
+ for(let i=34;i>=0;i--){const x=new Date();x.setDate(now.getDate()-i);h+=`<i class="${d.has(ymd(x))?'on':''} ${i===0?'today':''}" title="${ymd(x)}"></i>`}
+ h+=`</div></div>`;
+ if(S.goals.length){h+=`<div class="card"><div class="t">Check-ins by goal</div>`;for(const g of S.goals)h+=`<div class="row s" style="margin-top:8px"><span class="grow">${esc(g.name)}</span><b style="color:var(--ink)">${S.logs.filter(l=>l.goalId===g.id).length}</b></div>`;h+=`</div>`}
+ return h}
+
+function viewSettings(){return `<h2>Settings</h2><div class="card"><div class="t">Google Sheet sync</div><label>Web app URL (from Apps Script deploy)</label><input id="su" value="${esc(S.url)}" placeholder="https://script.google.com/macros/s/.../exec" inputmode="url"><label>Secret token (same as in Code.gs)</label><input id="sk" value="${esc(S.token)}"><button class="b" onclick="saveSet()">Save and sync</button><div id="st">${esc(msg)}</div></div>
+ <div class="card"><div class="t">Reminders</div><div class="s">Phone reminders show while the app is open or installed. For reminders that always fire, use the Google Calendar button on each goal.</div><button class="b" onclick="askNotif()">Turn on notifications</button><label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="nd" style="width:auto;margin:0" ${S.nudge?'checked':''} onchange="S.nudge=this.checked;persist()">Nudge me at 9 pm if today is still zero</label></div>`}
+function saveSet(){S.url=$('#su').value.trim();S.token=$('#sk').value.trim();persist();pull()}
+async function askNotif(){if(!('Notification' in window))return alert('Notifications are not supported in this browser.');const p=await Notification.requestPermission();alert(p==='granted'?'Notifications are on.':'Notifications are blocked. Allow them in browser settings.')}
+
+function render(){const v={today:viewToday,goals:viewGoals,progress:viewProgress,settings:viewSettings}[tab];$('#app').innerHTML=v();
+ $('#nav').innerHTML=[['today','Today'],['goals','Goals'],['progress','Progress'],['settings','Settings']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';editing=null;render()">${l}</button>`).join('')}
+
+// reminders (while app is open)
+let fired={};
+async function notify(title,body,key){if(fired[key]||!('Notification' in window)||Notification.permission!=='granted')return;fired[key]=1;
+ try{const r=await navigator.serviceWorker.getRegistration();r?r.showNotification(title,{body,icon:'manifest.json'}):new Notification(title,{body})}catch(e){}}
+function tick(){const n=new Date(),hm=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+ for(const g of S.goals)if(g.time===hm&&!doneToday(g.id))notify('Time for: '+g.name,'Minimum: '+(g.minimum||'one small step'),today()+g.id);
+ if(S.nudge&&hm>='21:00'&&!days().has(today()))notify('Don’t let today be zero','Do just your minimum.',today()+'nudge')}
+setInterval(tick,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull();tick()}});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();pull();tick();
+</script>
+</body>
+</html>
